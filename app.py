@@ -13,6 +13,8 @@ from twitter_client import TwitterClient
 from sentiment_analyzer import SentimentAnalyzer
 from data_processor import DataProcessor
 from utils import format_tweet_text, get_sentiment_color, calculate_metrics
+from datetime import datetime, timedelta
+import random
 
 # Page configuration
 st.set_page_config(
@@ -79,7 +81,9 @@ def stream_tweets(keywords, tweet_count=10):
                 'user': tweet['user'],
                 'sentiment_scores': sentiment_scores,
                 'sentiment_label': sentiment_scores['label'],
-                'compound_score': sentiment_scores['compound']
+                'compound_score': sentiment_scores['compound'],
+                'vader_scores': sentiment_scores['vader'],
+                'textblob_scores': sentiment_scores['textblob']
             }
             
             st.session_state.tweets_data.append(processed_tweet)
@@ -93,7 +97,7 @@ def stream_tweets(keywords, tweet_count=10):
 def main():
     # Title and header
     st.title("🐦 Twitter Sentiment Analysis Dashboard")
-    st.markdown("Real-time sentiment analysis of Twitter data using VADER sentiment scoring")
+    st.markdown("Real-time sentiment analysis of Twitter data using VADER and TextBlob for comparison")
     
     # Sidebar controls
     st.sidebar.header("🔧 Controls")
@@ -121,10 +125,9 @@ def main():
     col1, col2 = st.sidebar.columns(2)
     
     with col1:
-        if st.button("🚀 Start Streaming", disabled=st.session_state.is_streaming):
-            if st.session_state.twitter_client is None:
-                st.error("Twitter API not connected!")
-            elif not keywords:
+        start_disabled = st.session_state.is_streaming or api_status == "🔴 Disconnected"
+        if st.button("🚀 Start Streaming", disabled=start_disabled, key="start_stream"):
+            if not keywords:
                 st.error("Please enter at least one keyword!")
             else:
                 st.session_state.is_streaming = True
@@ -143,25 +146,45 @@ def main():
         st.success("Data cleared!")
         st.rerun()
     
-    # Demo mode toggle when API is not connected
-    if api_status == "🔴 Disconnected":
-        demo_mode = st.sidebar.checkbox("Demo Mode (sample data)", value=False)
-        if demo_mode and st.sidebar.button("Load Sample Data"):
-            sample_tweets = st.session_state.twitter_client.get_sample_tweets(keywords, tweet_count)
-            for tweet in sample_tweets:
-                sentiment_scores = st.session_state.sentiment_analyzer.analyze_sentiment(tweet['text'])
-                processed_tweet = {
-                    'id': tweet['id'],
-                    'text': tweet['text'],
-                    'created_at': tweet['created_at'],
-                    'user': tweet['user'],
-                    'sentiment_scores': sentiment_scores,
-                    'sentiment_label': sentiment_scores['label'],
-                    'compound_score': sentiment_scores['compound']
-                }
-                st.session_state.tweets_data.append(processed_tweet)
-            st.success(f"Loaded {len(sample_tweets)} sample tweets for demo")
-            st.rerun()
+    # Demo mode toggle (always available for testing)
+    st.sidebar.markdown("---")
+    demo_mode = st.sidebar.checkbox("Demo Mode (sample data)", value=False)
+    if demo_mode and st.sidebar.button("Load Sample Data", key="demo_load"):
+        # Create offline sample data without API dependency
+        keyword = keywords[0] if keywords else "technology"
+        sample_texts = [
+            f"Really excited about {keyword}! This is amazing technology that will change everything!",
+            f"Not sure about {keyword}. Mixed feelings on this development.",
+            f"Absolutely love working with {keyword}. Best innovation I've seen!",
+            f"{keyword} is terrible. Worst experience ever, very disappointed.",
+            f"Learning {keyword} today. Pretty interesting and useful stuff.",
+            f"Why is {keyword} so complicated? Need better documentation.",
+            f"Just finished a project with {keyword}. Great results and happy with outcome!",
+            f"{keyword} community is so helpful and supportive! Love the collaboration.",
+            f"Having trouble with {keyword}. Anyone can help with this issue?",
+            f"Amazing tutorial on {keyword}. Highly recommended for beginners!"
+        ]
+        
+        sample_users = ['techguru', 'developer123', 'coder_girl', 'ai_enthusiast', 'data_scientist', 
+                       'ml_expert', 'python_lover', 'tech_newbie', 'senior_dev', 'student_coder']
+        
+        for i, text in enumerate(sample_texts[:tweet_count]):
+            sentiment_scores = st.session_state.sentiment_analyzer.analyze_sentiment(text)
+            processed_tweet = {
+                'id': f'demo_{i}_{random.randint(1000, 9999)}',
+                'text': text,
+                'created_at': datetime.now() - timedelta(minutes=random.randint(1, 60)),
+                'user': random.choice(sample_users),
+                'sentiment_scores': sentiment_scores,
+                'sentiment_label': sentiment_scores['label'],
+                'compound_score': sentiment_scores['compound'],
+                'vader_scores': sentiment_scores['vader'],
+                'textblob_scores': sentiment_scores['textblob']
+            }
+            st.session_state.tweets_data.append(processed_tweet)
+        
+        st.success(f"Loaded {len(sample_texts[:tweet_count])} sample tweets for demo")
+        st.rerun()
     
     # Auto-refresh toggle
     auto_refresh = st.sidebar.checkbox("Auto-refresh (5s)", value=True)
@@ -242,6 +265,42 @@ def main():
     else:
         st.info("Need more data points to show trends. Keep streaming!")
     
+    # VADER vs TextBlob Comparison
+    st.header("⚖️ VADER vs TextBlob Comparison")
+    
+    if 'vader_scores' in df.columns and 'textblob_scores' in df.columns:
+        # Extract scores for comparison
+        vader_compounds = []
+        textblob_polarities = []
+        agreements = []
+        
+        for _, row in df.iterrows():
+            vader_data = row.get('vader_scores', {})
+            textblob_data = row.get('textblob_scores', {})
+            
+            vader_compounds.append(vader_data.get('compound', 0))
+            textblob_polarities.append(textblob_data.get('polarity', 0))
+            
+            vader_label = vader_data.get('label', 'neutral')
+            textblob_label = textblob_data.get('label', 'neutral')
+            agreements.append(vader_label == textblob_label)
+        
+        # Agreement percentage
+        agreement_pct = (sum(agreements) / len(agreements)) * 100 if agreements else 0
+        st.metric("Method Agreement", f"{agreement_pct:.1f}%")
+        
+        # Scatter plot comparing VADER compound vs TextBlob polarity
+        fig_scatter = px.scatter(
+            x=vader_compounds,
+            y=textblob_polarities,
+            title="VADER Compound vs TextBlob Polarity",
+            labels={'x': 'VADER Compound Score', 'y': 'TextBlob Polarity'},
+            color=[get_sentiment_color(df.iloc[i]['sentiment_label']) for i in range(len(df))]
+        )
+        fig_scatter.add_hline(y=0, line_dash="dash", line_color="gray")
+        fig_scatter.add_vline(x=0, line_dash="dash", line_color="gray")
+        st.plotly_chart(fig_scatter, use_container_width=True)
+    
     # Sentiment score distribution
     st.header("📈 Sentiment Score Distribution")
     
@@ -249,7 +308,7 @@ def main():
         df, 
         x='compound_score', 
         nbins=30,
-        title="Distribution of Compound Sentiment Scores",
+        title="Distribution of VADER Compound Sentiment Scores",
         labels={'compound_score': 'Compound Sentiment Score', 'count': 'Number of Tweets'},
         color_discrete_sequence=['#4682B4']
     )
@@ -273,10 +332,21 @@ def main():
                 st.markdown(f"**@{tweet['user']}** - {tweet['created_at'].strftime('%H:%M:%S')}")
                 st.markdown(f"{format_tweet_text(tweet['text'])}")
                 
-                # Sentiment scores
-                scores = tweet['sentiment_scores']
-                score_text = f"Pos: {scores['pos']:.2f} | Neg: {scores['neg']:.2f} | Neu: {scores['neu']:.2f} | Compound: {scores['compound']:.2f}"
-                st.caption(score_text)
+                # Sentiment scores - both VADER and TextBlob
+                vader_scores = tweet.get('vader_scores', tweet['sentiment_scores'].get('vader', {}))
+                textblob_scores = tweet.get('textblob_scores', tweet['sentiment_scores'].get('textblob', {}))
+                
+                vader_text = f"VADER - Pos: {vader_scores.get('pos', 0):.2f} | Neg: {vader_scores.get('neg', 0):.2f} | Neu: {vader_scores.get('neu', 0):.2f} | Compound: {vader_scores.get('compound', 0):.2f}"
+                textblob_text = f"TextBlob - Polarity: {textblob_scores.get('polarity', 0):.2f} | Subjectivity: {textblob_scores.get('subjectivity', 0):.2f}"
+                
+                st.caption(vader_text)
+                st.caption(textblob_text)
+                
+                # Agreement indicator
+                vader_label = vader_scores.get('label', 'neutral')
+                textblob_label = textblob_scores.get('label', 'neutral')
+                agreement = "✅" if vader_label == textblob_label else "❌"
+                st.caption(f"Agreement: {agreement} (VADER: {vader_label}, TextBlob: {textblob_label})")
             
             with col2:
                 st.markdown(

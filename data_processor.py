@@ -18,8 +18,18 @@ class DataProcessor:
         
         # Extract sentiment components if they exist
         if 'sentiment_scores' in df.columns:
+            # Handle new dual sentiment structure
             sentiment_df = pd.json_normalize(df['sentiment_scores'])
             df = pd.concat([df, sentiment_df], axis=1)
+        
+        # Extract VADER and TextBlob scores separately if available
+        if 'vader_scores' in df.columns:
+            vader_df = pd.json_normalize(df['vader_scores']).add_prefix('vader_')
+            df = pd.concat([df, vader_df], axis=1)
+            
+        if 'textblob_scores' in df.columns:
+            textblob_df = pd.json_normalize(df['textblob_scores']).add_prefix('textblob_')
+            df = pd.concat([df, textblob_df], axis=1)
         
         # Add time-based features
         if 'created_at' in df.columns:
@@ -44,21 +54,56 @@ class DataProcessor:
             df_copy['time_bin'] = df_copy['created_at'].dt.floor(time_interval)
             
             # Group by time bins and calculate averages
-            time_series = df_copy.groupby('time_bin').agg({
-                'pos': 'mean',
-                'neg': 'mean',
-                'neu': 'mean',
-                'compound': 'mean'
-            }).reset_index()
+            agg_dict = {}
+            
+            # Add VADER columns if available
+            if 'vader_pos' in df_copy.columns:
+                agg_dict.update({
+                    'vader_pos': 'mean',
+                    'vader_neg': 'mean', 
+                    'vader_neu': 'mean',
+                    'vader_compound': 'mean'
+                })
+            # Fallback to old structure
+            elif 'pos' in df_copy.columns:
+                agg_dict.update({
+                    'pos': 'mean',
+                    'neg': 'mean',
+                    'neu': 'mean',
+                    'compound': 'mean'
+                })
+            
+            # Add TextBlob columns if available
+            if 'textblob_polarity' in df_copy.columns:
+                agg_dict.update({
+                    'textblob_polarity': 'mean',
+                    'textblob_subjectivity': 'mean'
+                })
+            
+            if not agg_dict:
+                return pd.DataFrame()
+                
+            time_series = df_copy.groupby('time_bin').agg(agg_dict).reset_index()
             
             # Rename columns for clarity
-            time_series = time_series.rename(columns={
-                'time_bin': 'timestamp',
-                'pos': 'positive_avg',
-                'neg': 'negative_avg',
-                'neu': 'neutral_avg',
-                'compound': 'compound_avg'
-            })
+            rename_dict = {'time_bin': 'timestamp'}
+            
+            if 'vader_pos' in time_series.columns:
+                rename_dict.update({
+                    'vader_pos': 'positive_avg',
+                    'vader_neg': 'negative_avg',
+                    'vader_neu': 'neutral_avg',
+                    'vader_compound': 'compound_avg'
+                })
+            elif 'pos' in time_series.columns:
+                rename_dict.update({
+                    'pos': 'positive_avg',
+                    'neg': 'negative_avg',
+                    'neu': 'neutral_avg',
+                    'compound': 'compound_avg'
+                })
+            
+            time_series = time_series.rename(columns=rename_dict)
             
             return time_series
             

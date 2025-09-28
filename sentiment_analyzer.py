@@ -3,6 +3,7 @@ from nltk.sentiment import SentimentIntensityAnalyzer
 from nltk.corpus import stopwords
 from nltk.tokenize import word_tokenize
 from nltk.stem import PorterStemmer
+from textblob import TextBlob
 import re
 import string
 import logging
@@ -78,7 +79,7 @@ class SentimentAnalyzer:
         
         return ' '.join(cleaned_tokens)
     
-    def analyze_sentiment(self, text):
+    def analyze_sentiment_vader(self, text):
         """Analyze sentiment using VADER"""
         if not text:
             return {
@@ -111,7 +112,7 @@ class SentimentAnalyzer:
             }
             
         except Exception as e:
-            logging.error(f"Error analyzing sentiment: {str(e)}")
+            logging.error(f"Error analyzing sentiment with VADER: {str(e)}")
             return {
                 'compound': 0.0,
                 'pos': 0.0,
@@ -119,6 +120,83 @@ class SentimentAnalyzer:
                 'neg': 0.0,
                 'label': 'neutral'
             }
+    
+    def analyze_sentiment_textblob(self, text):
+        """Analyze sentiment using TextBlob"""
+        if not text:
+            return {
+                'polarity': 0.0,
+                'subjectivity': 0.0,
+                'label': 'neutral'
+            }
+        
+        try:
+            # Create TextBlob object
+            blob = TextBlob(text)
+            
+            # Get polarity and subjectivity
+            polarity = blob.sentiment.polarity
+            subjectivity = blob.sentiment.subjectivity
+            
+            # Determine sentiment label based on polarity
+            if polarity > 0.1:
+                label = 'positive'
+            elif polarity < -0.1:
+                label = 'negative'
+            else:
+                label = 'neutral'
+            
+            return {
+                'polarity': polarity,
+                'subjectivity': subjectivity,
+                'label': label
+            }
+            
+        except Exception as e:
+            logging.error(f"Error analyzing sentiment with TextBlob: {str(e)}")
+            return {
+                'polarity': 0.0,
+                'subjectivity': 0.0,
+                'label': 'neutral'
+            }
+    
+    def analyze_sentiment(self, text):
+        """Analyze sentiment using both VADER and TextBlob"""
+        if not text:
+            return {
+                'vader': {
+                    'compound': 0.0,
+                    'pos': 0.0,
+                    'neu': 1.0,
+                    'neg': 0.0,
+                    'label': 'neutral'
+                },
+                'textblob': {
+                    'polarity': 0.0,
+                    'subjectivity': 0.0,
+                    'label': 'neutral'
+                },
+                'label': 'neutral',
+                'compound': 0.0
+            }
+        
+        # Get both analyses
+        vader_result = self.analyze_sentiment_vader(text)
+        textblob_result = self.analyze_sentiment_textblob(text)
+        
+        # Determine consensus label
+        if vader_result['label'] == textblob_result['label']:
+            consensus_label = vader_result['label']
+        else:
+            # Use VADER as primary if they disagree
+            consensus_label = vader_result['label']
+        
+        return {
+            'vader': vader_result,
+            'textblob': textblob_result,
+            'label': consensus_label,
+            'compound': vader_result['compound']  # Keep compound for backwards compatibility
+        }
     
     def batch_analyze(self, texts):
         """Analyze sentiment for a batch of texts"""
