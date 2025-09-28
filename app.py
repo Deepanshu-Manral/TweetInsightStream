@@ -55,7 +55,14 @@ def stream_tweets(keywords, tweet_count=10):
         return
     
     try:
-        tweets = st.session_state.twitter_client.search_tweets(keywords, count=tweet_count)
+        result = st.session_state.twitter_client.search_tweets(keywords, count=tweet_count)
+        
+        # Handle API errors
+        if isinstance(result, dict) and result.get('error'):
+            st.error(f"Twitter API Error: {result.get('error_message', 'Unknown error')}")
+            return
+        
+        tweets = result if isinstance(result, list) else []
         
         for tweet in tweets:
             if not st.session_state.is_streaming:
@@ -135,6 +142,26 @@ def main():
         st.session_state.tweets_data.clear()
         st.success("Data cleared!")
         st.rerun()
+    
+    # Demo mode toggle when API is not connected
+    if api_status == "🔴 Disconnected":
+        demo_mode = st.sidebar.checkbox("Demo Mode (sample data)", value=False)
+        if demo_mode and st.sidebar.button("Load Sample Data"):
+            sample_tweets = st.session_state.twitter_client.get_sample_tweets(keywords, tweet_count)
+            for tweet in sample_tweets:
+                sentiment_scores = st.session_state.sentiment_analyzer.analyze_sentiment(tweet['text'])
+                processed_tweet = {
+                    'id': tweet['id'],
+                    'text': tweet['text'],
+                    'created_at': tweet['created_at'],
+                    'user': tweet['user'],
+                    'sentiment_scores': sentiment_scores,
+                    'sentiment_label': sentiment_scores['label'],
+                    'compound_score': sentiment_scores['compound']
+                }
+                st.session_state.tweets_data.append(processed_tweet)
+            st.success(f"Loaded {len(sample_tweets)} sample tweets for demo")
+            st.rerun()
     
     # Auto-refresh toggle
     auto_refresh = st.sidebar.checkbox("Auto-refresh (5s)", value=True)

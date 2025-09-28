@@ -77,12 +77,12 @@ class TwitterClient:
                 expansions=['author_id']
             )
             
-            if not tweets or not tweets.data:
+            if not tweets or not hasattr(tweets, 'data') or not tweets.data:
                 return tweets_data
             
             # Create user lookup
             users = {}
-            if tweets.includes and 'users' in tweets.includes:
+            if hasattr(tweets, 'includes') and tweets.includes and 'users' in tweets.includes:
                 users = {user.id: user for user in tweets.includes['users']}
             
             # Process tweets
@@ -105,28 +105,37 @@ class TwitterClient:
         
         except Exception as e:
             logging.error(f"Error searching tweets: {str(e)}")
-            # Fallback to sample data if API fails (for development purposes)
-            if not tweets_data:
-                tweets_data = self._get_sample_tweets(keywords, count)
+            # Return error information instead of fake data
+            return {
+                'error': True,
+                'error_message': str(e),
+                'error_type': type(e).__name__,
+                'tweets': []
+            }
         
         return tweets_data
     
-    def _get_sample_tweets(self, keywords, count):
-        """Generate sample tweets when API is not available (fallback)"""
+    def get_sample_tweets(self, keywords, count):
+        """Generate sample tweets for demo purposes when explicitly requested"""
         import random
         from datetime import datetime, timedelta
         
+        if not keywords:
+            return []
+            
+        keyword = keywords[0] if isinstance(keywords, list) and keywords else str(keywords)
+        
         sample_texts = [
-            f"Really excited about {keywords[0] if isinstance(keywords, list) else keywords}! This is amazing!",
-            f"Not sure about {keywords[0] if isinstance(keywords, list) else keywords}. Has mixed feelings.",
-            f"Absolutely love working with {keywords[0] if isinstance(keywords, list) else keywords}. Best thing ever!",
-            f"{keywords[0] if isinstance(keywords, list) else keywords} is terrible. Worst experience.",
-            f"Learning {keywords[0] if isinstance(keywords, list) else keywords} today. Pretty interesting stuff.",
-            f"Why is {keywords[0] if isinstance(keywords, list) else keywords} so complicated? Need help!",
-            f"Just finished a project with {keywords[0] if isinstance(keywords, list) else keywords}. Great results!",
-            f"{keywords[0] if isinstance(keywords, list) else keywords} community is so helpful and supportive!",
-            f"Having trouble with {keywords[0] if isinstance(keywords, list) else keywords}. Anyone can help?",
-            f"Amazing tutorial on {keywords[0] if isinstance(keywords, list) else keywords}. Highly recommended!"
+            f"Really excited about {keyword}! This is amazing!",
+            f"Not sure about {keyword}. Has mixed feelings.",
+            f"Absolutely love working with {keyword}. Best thing ever!",
+            f"{keyword} is terrible. Worst experience.",
+            f"Learning {keyword} today. Pretty interesting stuff.",
+            f"Why is {keyword} so complicated? Need help!",
+            f"Just finished a project with {keyword}. Great results!",
+            f"{keyword} community is so helpful and supportive!",
+            f"Having trouble with {keyword}. Anyone can help?",
+            f"Amazing tutorial on {keyword}. Highly recommended!"
         ]
         
         sample_users = ['techguru', 'developer123', 'coder_girl', 'ai_enthusiast', 'data_scientist', 
@@ -153,7 +162,7 @@ class TwitterClient:
         try:
             if self.client:
                 user = self.client.get_user(username=username)
-                return user.data if user and user.data else None
+                return user.data if user and hasattr(user, 'data') and user.data else None
         except Exception as e:
             logging.error(f"Error getting user info: {str(e)}")
         return None

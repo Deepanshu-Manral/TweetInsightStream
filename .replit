@@ -47,7 +47,3 @@ args = "uv add pandas plotly tweepy nltk"
 [[ports]]
 localPort = 5000
 externalPort = 80
-
-[[ports]]
-localPort = 34579
-externalPort = 3000
